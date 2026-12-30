@@ -6,9 +6,10 @@
 2026-12-30 实测验证。
 
 ## Codex 桌面版（Windows）
-- 新建任务：[codex-desktop-bridge（JeremiahM37）](https://github.com/JeremiahM37/codex-desktop-bridge)（[备份 fork](https://github.com/cccwuwuwu/codex-desktop-bridge)）的 run_task 建真实会话，
-  再用官方深链 codex://threads/<id> 打开，桌面版列表才会刷新
-  （外部 app-server 不会实时推送事件到桌面版）。
+- 新建任务：app-tools 管道 create_thread（args 带 target projectless），
+  会话归桌面版管、输入框不锁、审批正常弹。深链 codex://threads/<id> 打开刷新列表。
+- 操作桌面其他应用：[codex-desktop-bridge（JeremiahM37）](https://github.com/JeremiahM37/codex-desktop-bridge)（[备份 fork](https://github.com/cccwuwuwu/codex-desktop-bridge)）。
+  它的 run_task 建会话会锁输入框、审批卡住，不再用于新建任务。
 - 续聊已有会话（不换模型）：官方 `codex queue --thread <id> --message ...`，
   CODEX_HOME 指向桌面版 home。不 fork、不重启。queue 不能改模型/思考等级。
 - 续聊并指定模型/思考等级：桌面版内部 app-tools 命名管道
