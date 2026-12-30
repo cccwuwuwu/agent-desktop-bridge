@@ -1,8 +1,9 @@
 import subprocess, json, os, sys, threading, time
 sys.stdout.reconfigure(encoding='utf-8',errors='replace')
 tid=sys.argv[1]
-env=dict(os.environ); env['CODEX_HOME']=r'D:\Agent\Codex\home'
-exe=r'C:\Users\cloud_user\AppData\Local\OpenAI\Codex\bin\61932a3e1699bb65\codex.exe'
+env=dict(os.environ); env.setdefault('CODEX_HOME',os.path.expanduser(r'~\.codex'))
+import glob
+exe=sorted(glob.glob(os.path.expanduser(r'~\AppData\Local\OpenAI\Codex\bin\*\codex.exe')))[-1]
 p=subprocess.Popen([exe,'app-server'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,env=env,text=True,encoding='utf-8',errors='replace',bufsize=1)
 msgs=[]
 def reader():
