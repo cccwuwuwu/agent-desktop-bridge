@@ -29,3 +29,9 @@
 ## 技能文件
 
 `skill/windows-desktop-SKILL.md`：完整操作技能（管道新建/续聊、压缩、审批连点、监视器），换电脑时把 `<WORKDIR>`、`<USERPROFILE>`、`<ssh-alias>` 换成自己的路径即可。
+
+## 本地安装包
+
+`package/`：不用 SSH，本机命令行直接跑。右键 `package/install.ps1` 用 PowerShell 运行安装，之后派活、审批、压缩脚本都在 `%USERPROFILE%\.agent-desktop-bridge`。
+
+更新（2026-12-31 实测）：新建 Codex 任务优先 app-tools 管道 `create_thread`（args 带 target projectless），会话归桌面版管、输入框不锁、审批正常弹；写工作目录外要批两次（文件级+目录级）。桥 run_task 会锁输入框、审批卡住，只作操作桌面用。
