@@ -1,4 +1,4 @@
-# Install agent-desktop-bridge helpers locally (no SSH needed).
+# Install agent-desktop-bridge helpers locally.
 $dst = "$env:USERPROFILE\.agent-desktop-bridge"
 New-Item -ItemType Directory -Force $dst | Out-Null
 Copy-Item "$PSScriptRoot\bin\*" $dst -Force
