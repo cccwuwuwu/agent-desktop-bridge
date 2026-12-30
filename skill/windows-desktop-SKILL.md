@@ -63,7 +63,7 @@ Helper: `~/workspace/custom-connectors/custom.windows-desktop/bin/desktop.py`
   After compact, desktop UI may still show archived: call app-tools
   set_thread_archived(false) then deep-link open to restore list entry.
 - Prefer app-tools create_thread for new Codex tasks (verified 2026-12-31):
-  args {title,prompt,target:{type:"projectless",directoryName:"D:\\Agent\\Codex"}}
+  args {title,prompt,target:{type:"projectless",directoryName:"<WORKDIR>\\Codex"}}
   via app_call.mjs create_thread. Desktop-owned: input unlocked, approvals
   handled in desktop UI. Bridge run_task locks input and approval requests
   stall (item/commandExecution/requestApproval). Continue via pipe too.
