@@ -3,7 +3,7 @@
 # agent-desktop-bridge
 
 让外部程序给 Windows 桌面版 AI 应用（Codex / WorkBuddy）派任务、收回复，不点界面。
-本机直接跑脚本即可；SSH 只是远程操作时的可选通道，不是必需。
+本机直接跑脚本即可。
 
 ## 快速开始
 

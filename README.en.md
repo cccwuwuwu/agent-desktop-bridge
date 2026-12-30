@@ -1,26 +1,65 @@
 [中文](README.md) | [English](README.en.md)
 
-# Agent Desktop Bridge Notes (English)
+# agent-desktop-bridge
 
-How an external agent can dispatch tasks to desktop AI apps on Windows
-without clicking the UI, verified 2026-12-30.
+Dispatch tasks to Windows desktop AI apps (Codex / WorkBuddy) from an
+external program and read replies, without clicking the UI.
+Runs locally as plain command-line scripts.
 
-## Codex desktop (Windows)
-- New task: [codex-desktop-bridge (JeremiahM37)](https://github.com/JeremiahM37/codex-desktop-bridge) ([backup fork](https://github.com/cccwuwuwu/codex-desktop-bridge)) run_task creates a real
-  thread; open it with the official deep link codex://threads/<id> so the
-  desktop list refreshes.
-- Continue, same model: official `codex queue --thread <id> --message ...`.
-  No fork, no restart. Queue cannot change model/effort.
-- Continue with model/thinking override: app-tools named pipe
-  `\\.\pipe\codex-app-tools-<guid>`, send_message_to_thread.
-  See codex/app_call.mjs.
+## Quick start
 
-## WorkBuddy desktop (Windows)
-- Built-in local_threads_management MCP-over-HTTP, config
-  <wb-env>/host-http-mcp.json (url + Bearer, rotates; never commit).
-- Tools: create, send_message (model + thinking), wait, read, list.
-- Client: workbuddy/wb_mcp.py.
+Requires: Codex / WorkBuddy desktop installed and signed in on Windows,
+Python 3 available.
 
-## Skill file
+```powershell
+git clone https://github.com/cccwuwuwu/agent-desktop-bridge
+cd agent-desktop-bridge
+powershell -ExecutionPolicy Bypass -File package\install.ps1
+python $env:USERPROFILE\.agent-desktop-bridge\dispatch.py new "Title" "Task"
+```
 
-`skill/windows-desktop-SKILL.md`: full operating skill (pipe create/continue, compaction, approval clicks, usage monitor). Replace `<WORKDIR>`, `<USERPROFILE>`, `<ssh-alias>` with your own paths on a new machine.
+Continue an existing Codex thread:
+`python dispatch.py send <threadId> "message" [model] [thinking]`
+
+Approval dialogs are auto-clicked by `approve.py` (needs the Codex Usage
+Monitor CDP port 9335); `dispatch.py` follows along automatically.
+
+## How it works
+
+### Codex desktop
+
+- New task: internal app-tools named pipe `\\.\pipe\codex-app-tools-<guid>`,
+  4-byte little-endian length prefix + JSON-RPC `tools/call`, tool
+  `create_thread` with `target: {type: "projectless", directoryName}`.
+  Desktop-owned thread: input unlocked, approvals pop normally.
+  Deep link `codex://threads/<id>` refreshes the list.
+- Continue with model/thinking: same pipe, `send_message_to_thread`.
+  No fork, no restart. Same-model continue also via official `codex queue`.
+- External compaction: archive, restore in an independent app-server,
+  `thread/compact/start`, unarchive + deep link. See `codex_compact.py`.
+- Writing outside the workspace needs two approvals (file, then directory).
+- Other desktop apps:
+  [codex-desktop-bridge (JeremiahM37)](https://github.com/JeremiahM37/codex-desktop-bridge)
+  ([backup fork](https://github.com/cccwuwuwu/codex-desktop-bridge)).
+  Its `run_task` locks input and stalls approvals; not for creating tasks.
+
+app-tools is internal; desktop updates may change the protocol.
+
+### WorkBuddy desktop
+
+- Built-in `local_threads_management` MCP-over-HTTP, random 127.0.0.1 port,
+  config `<wb-env>/host-http-mcp.json` (url + Bearer, rotates).
+- Tools: `create`, `send_message`, `wait`, `read`, `list`, `list_models`.
+  Client: `package/bin/wb_mcp.py`.
+- Dead ends: wbipc has no session methods; assistant channel is Tencent
+  IM SDK, not WeCom bot WebSocket; mouse simulation is just Computer Use.
+
+## Layout
+
+- `package/` installer + scripts
+- `skill/windows-desktop-SKILL.md` full operating skill
+- `codex/`, `workbuddy/` minimal clients
+
+## License
+
+MIT. Internal interfaces for personal automation; mind each app's terms.
