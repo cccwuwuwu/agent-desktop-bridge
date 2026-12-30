@@ -1,6 +1,6 @@
 ---
 name: windows_desktop
-description: Operate GUI apps on the user's China Mobile cloud PC visible desktop through official Computer Use over SSH. Use when user asks to open/click/type/screenshot Windows apps on the cloud PC, or delegate desktop GUI work there. Not for ordinary shell/file work (SSH directly) or web browsing (ego/browser).
+description: Dispatch tasks to Windows Codex / WorkBuddy desktop apps without UI clicking. Use when asked to create or continue Codex/WorkBuddy tasks, approve prompts, or compact threads. Local package in package/, one-command entry dispatch.py.
 ---
 
 # Windows desktop (cloud PC)

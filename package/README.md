@@ -3,7 +3,7 @@
 本质是命令行脚本，装在 Windows 本机直接跑：
 
 1. 右键 `install.ps1` 用 PowerShell 运行，装到 `%USERPROFILE%\.agent-desktop-bridge`
-2. Codex 派活：`node app_call.mjs create_thread args.json <sourceThreadId>`
+2. Codex 派活一条命令：`python dispatch.py new "标题" "任务"`，续聊 `python dispatch.py send <threadId> "消息" [model] [thinking]`，审批自动点
 3. WorkBuddy 派活：`python wb_mcp.py`
 4. 审批自动点：`python approve.py`（需监视器 CDP 9335）
 5. 压缩：`python codex_compact.py <threadId>`
