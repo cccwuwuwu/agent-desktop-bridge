@@ -1,6 +1,8 @@
 """Minimal client for WorkBuddy desktop local_threads_management MCP."""
 import json, os, urllib.request
-CONFIG = os.environ.get("WB_MCP_CONFIG", r"D:\Agent\workbuddy\wb-env\host-http-mcp.json")
+import glob
+_cands=[os.environ.get("WB_MCP_CONFIG","")]+glob.glob(os.path.expanduser(r"~\**\host-http-mcp.json"),recursive=True)
+CONFIG=next((c for c in _cands if c and os.path.exists(c)),"")
 _cfg = json.load(open(CONFIG))["mcpServers"]["local_threads_management"]
 URL = _cfg["url"]
 HEADERS = dict(_cfg.get("headers") or {})

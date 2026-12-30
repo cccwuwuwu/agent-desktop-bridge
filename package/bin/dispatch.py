@@ -70,7 +70,7 @@ def _last_messages(tid, n=3):
         if p.get('type') == 'message' and p.get('role') in ('user', 'assistant'):
             txt = ''.join(c.get('text', '') for c in p.get('content', []))
             if txt and 'AGENTS.md instructions' not in txt and '<environment_context>' not in txt:
-                out.append((p['role'], txt[:1000]))
+                out.append((p['role'], txt))
     return out[-n:]
 
 def _is_done(tid):
@@ -117,7 +117,9 @@ if __name__ == '__main__':
         idx=os.path.join(home,'session_index.jsonl')
         if os.path.exists(idx):
             for l in open(idx,encoding='utf-8',errors='replace').readlines()[-10:]:
-                d=json.loads(l); print(d.get('id'),d.get('thread_name'))
+                try:
+                    d=json.loads(l); print(d.get('id'),d.get('thread_name'))
+                except Exception: continue
     elif cmd == 'doctor':
         print('node',node())
         print('codex_home',os.environ.get('CODEX_HOME',os.path.expanduser(r'~\.codex')))
