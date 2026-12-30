@@ -46,6 +46,8 @@ def call(tool, args, source):
         print(r.stdout.strip() or r.stderr.strip())
     finally:
         stop.set()
+        try: os.unlink(path)
+        except OSError: pass
 
 # --- status / wait / read / list / doctor (appended commands) ---
 def _session_file(tid):
@@ -67,16 +69,21 @@ def _last_messages(tid, n=3):
         p = d.get('payload', {})
         if p.get('type') == 'message' and p.get('role') in ('user', 'assistant'):
             txt = ''.join(c.get('text', '') for c in p.get('content', []))
-            if txt:
+            if txt and 'AGENTS.md instructions' not in txt and '<environment_context>' not in txt:
                 out.append((p['role'], txt[:1000]))
     return out[-n:]
 
 def _is_done(tid):
     f = _session_file(tid)
     if not f:
-        return False
-    tail = open(f, encoding='utf-8', errors='replace').readlines()[-5:]
-    return any('task_complete' in l or 'turn_aborted' in l for l in tail)
+        raise SystemExit(f'thread not found: {tid}')
+    last = None
+    for line in open(f, encoding='utf-8', errors='replace'):
+        if 'task_started' in line:
+            last = 'running'
+        elif 'task_complete' in line or 'turn_aborted' in line:
+            last = 'done'
+    return last == 'done'
 
 if __name__ == '__main__':
     cmd = sys.argv[1]
