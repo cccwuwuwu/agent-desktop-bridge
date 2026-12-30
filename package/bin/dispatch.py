@@ -47,6 +47,37 @@ def call(tool, args, source):
     finally:
         stop.set()
 
+# --- status / wait / read / list / doctor (appended commands) ---
+def _session_file(tid):
+    home = os.environ.get('CODEX_HOME', os.path.expanduser(r'~\.codex'))
+    fs = glob.glob(os.path.join(home, 'sessions', '**', f'*{tid}*.jsonl'),
+                   recursive=True)
+    return fs[0] if fs else None
+
+def _last_messages(tid, n=3):
+    f = _session_file(tid)
+    if not f:
+        return []
+    out = []
+    for line in open(f, encoding='utf-8', errors='replace'):
+        try:
+            d = json.loads(line)
+        except Exception:
+            continue
+        p = d.get('payload', {})
+        if p.get('type') == 'message' and p.get('role') in ('user', 'assistant'):
+            txt = ''.join(c.get('text', '') for c in p.get('content', []))
+            if txt:
+                out.append((p['role'], txt[:1000]))
+    return out[-n:]
+
+def _is_done(tid):
+    f = _session_file(tid)
+    if not f:
+        return False
+    tail = open(f, encoding='utf-8', errors='replace').readlines()[-5:]
+    return any('task_complete' in l or 'turn_aborted' in l for l in tail)
+
 if __name__ == '__main__':
     cmd = sys.argv[1]
     if cmd == 'new':
@@ -64,5 +95,32 @@ if __name__ == '__main__':
         if len(sys.argv) > 5:
             args['thinking'] = sys.argv[5]
         call('send_message_to_thread', args, sys.argv[2])
+    elif cmd == 'status':
+        print('done' if _is_done(sys.argv[2]) else 'running')
+    elif cmd == 'wait':
+        tid=sys.argv[2]; t0=time.time()
+        while not _is_done(tid) and time.time()-t0 < 1800:
+            time.sleep(5)
+        print('done' if _is_done(tid) else 'timeout')
+        for role,txt in _last_messages(tid,2): print(role,txt)
+    elif cmd == 'read':
+        for role,txt in _last_messages(sys.argv[2],5): print(role,txt,'---')
+    elif cmd == 'list':
+        home=os.environ.get('CODEX_HOME',os.path.expanduser(r'~\.codex'))
+        idx=os.path.join(home,'session_index.jsonl')
+        if os.path.exists(idx):
+            for l in open(idx,encoding='utf-8',errors='replace').readlines()[-10:]:
+                d=json.loads(l); print(d.get('id'),d.get('thread_name'))
+    elif cmd == 'doctor':
+        print('node',node())
+        print('codex_home',os.environ.get('CODEX_HOME',os.path.expanduser(r'~\.codex')))
+        print('latest_thread',latest_thread())
+        import urllib.request
+        try:
+            urllib.request.urlopen('http://127.0.0.1:9335/json/list',timeout=3)
+            print('cdp 9335 ok')
+        except Exception as e:
+            print('cdp 9335 unavailable',e)
     else:
         print(__doc__)
+
