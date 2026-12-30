@@ -20,6 +20,15 @@ def approve_loop(stop):
             pass
         time.sleep(5)
 
+def latest_thread():
+    home = os.environ.get('CODEX_HOME', os.path.expanduser(r'~\.codex'))
+    files = glob.glob(os.path.join(home, 'sessions', '**', '*.jsonl'),
+                      recursive=True)
+    if not files:
+        return 'local'
+    name = os.path.basename(max(files, key=os.path.getmtime))
+    return name.rsplit('-', 5)[-5] + '-' + '-'.join(name[:-6].split('-')[-4:]) if False else name[25:-6]
+
 def call(tool, args, source):
     with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False,
                                      encoding='utf-8') as f:
@@ -45,7 +54,7 @@ if __name__ == '__main__':
              {'title': title, 'prompt': prompt,
               'target': {'type': 'projectless',
                          'directoryName': title[:30] or 'task'}},
-             sys.argv[4] if len(sys.argv) > 4 else 'local')
+             sys.argv[4] if len(sys.argv) > 4 else latest_thread())
     elif cmd == 'send':
         args = {'threadId': sys.argv[2], 'hostId': 'local',
                 'prompt': sys.argv[3]}
