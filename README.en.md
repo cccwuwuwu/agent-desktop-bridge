@@ -20,3 +20,7 @@ without clicking the UI, verified 2026-12-30.
   <wb-env>/host-http-mcp.json (url + Bearer, rotates; never commit).
 - Tools: create, send_message (model + thinking), wait, read, list.
 - Client: workbuddy/wb_mcp.py.
+
+## Skill file
+
+`skill/windows-desktop-SKILL.md`: full operating skill (pipe create/continue, compaction, approval clicks, usage monitor). Replace `<WORKDIR>`, `<USERPROFILE>`, `<ssh-alias>` with your own paths on a new machine.

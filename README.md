@@ -26,3 +26,6 @@
 - 走不通的路：wbipc 管道没有会话方法；助理远程通道（微信/QQ/飞书/
   钉钉）走腾讯 IM SDK，不是企业微信智能机器人 WebSocket 协议，
   自搭假企微服务器连不上；模拟鼠标键盘能用，但本质就是 Computer Use。
+## 技能文件
+
+`skill/windows-desktop-SKILL.md`：完整操作技能（管道新建/续聊、压缩、审批连点、监视器），换电脑时把 `<WORKDIR>`、`<USERPROFILE>`、`<ssh-alias>` 换成自己的路径即可。
