@@ -22,8 +22,7 @@ python $env:USERPROFILE\.agent-desktop-bridge\dispatch.py new "标题" "任务�
 python dispatch.py send <threadId> "消息" [model] [thinking]
 ```
 
-审批弹窗由 `approve.py` 自动点击（需 Codex Usage Monitor 的 CDP 端口 9335），
-`dispatch.py` 派活时会自动跟随处理。
+审批默认人工确认；`APPROVE_AUTO=1` 才自动点击，`APPROVE_DRY_RUN=1` 只报告不点击，`APPROVE_THREAD_ID` 绑定会话校验（需监视器 CDP 9335 + websockets）。
 
 ## 原理
 

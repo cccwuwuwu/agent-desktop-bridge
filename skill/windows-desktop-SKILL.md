@@ -8,7 +8,7 @@ description: Dispatch tasks to Windows Codex / WorkBuddy desktop apps without UI
 Local package: `package/` (install with `package/install.ps1`).
 Entry point: `python dispatch.py new "title" "task"` /
 `python dispatch.py send <threadId> "message" [model] [thinking]`.
-Approvals auto-click in background (monitor CDP 127.0.0.1:9335).
+Approvals manual by default; APPROVE_AUTO=1 auto-clicks, APPROVE_DRY_RUN=1 reports only, APPROVE_THREAD_ID binds thread (CDP 9335 + websockets).
 
 ## Codex
 

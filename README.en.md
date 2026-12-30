@@ -21,8 +21,9 @@ python $env:USERPROFILE\.agent-desktop-bridge\dispatch.py new "Title" "Task"
 Continue an existing Codex thread:
 `python dispatch.py send <threadId> "message" [model] [thinking]`
 
-Approval dialogs are auto-clicked by `approve.py` (needs the Codex Usage
-Monitor CDP port 9335); `dispatch.py` follows along automatically.
+Approvals are manual by default; `APPROVE_AUTO=1` enables auto-click,
+`APPROVE_DRY_RUN=1` only reports, `APPROVE_THREAD_ID` binds to a thread
+(needs monitor CDP 9335 + websockets).
 
 ## How it works
 
