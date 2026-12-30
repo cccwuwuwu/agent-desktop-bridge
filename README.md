@@ -1,0 +1,28 @@
+[中文](README.md) | [English](README.en.md)
+
+# 桌面版 Agent 派活通道笔记
+
+外部程序怎么给 Windows 桌面版 AI 应用派任务、收回复，不点界面。
+2026-12-30 实测验证。
+
+## Codex 桌面版（Windows）
+- 新建任务：[codex-desktop-bridge（JeremiahM37）](https://github.com/JeremiahM37/codex-desktop-bridge)（[备份 fork](https://github.com/cccwuwuwu/codex-desktop-bridge)）的 run_task 建真实会话，
+  再用官方深链 codex://threads/<id> 打开，桌面版列表才会刷新
+  （外部 app-server 不会实时推送事件到桌面版）。
+- 续聊已有会话（不换模型）：官方 `codex queue --thread <id> --message ...`，
+  CODEX_HOME 指向桌面版 home。不 fork、不重启。queue 不能改模型/思考等级。
+- 续聊并指定模型/思考等级：桌面版内部 app-tools 命名管道
+  `\\.\pipe\codex-app-tools-<guid>`，4 字节小端长度前缀 + JSON-RPC
+  tools/call，工具 send_message_to_thread 带 model + thinking。
+  见 codex/app_call.mjs。内部接口，桌面版更新可能改协议。
+
+## WorkBuddy 桌面版（Windows）
+- 内置 local_threads_management MCP-over-HTTP，127.0.0.1 随机端口。
+  配置文件 <wb-env>/host-http-mcp.json，含 url + Bearer token
+  （每次启动轮换）。
+- 工具：create（新建）、send_message（续聊，带模型+思考等级）、
+  wait（等回复）、read（读消息）、list（列会话）、list_models 等。
+- 最小客户端见 workbuddy/wb_mcp.py。
+- 走不通的路：wbipc 管道没有会话方法；助理远程通道（微信/QQ/飞书/
+  钉钉）走腾讯 IM SDK，不是企业微信智能机器人 WebSocket 协议，
+  自搭假企微服务器连不上；模拟鼠标键盘能用，但本质就是 Computer Use。
