@@ -2,7 +2,7 @@
 #   python dispatch.py new "title" "prompt"
 #   python dispatch.py send <threadId> "prompt" [model] [thinking]
 # Approvals are auto-clicked in background (needs monitor CDP 9335).
-import json, os, subprocess, sys, tempfile, threading, time, glob
+import json, os, re, subprocess, sys, tempfile, threading, time, glob
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -27,7 +27,8 @@ def latest_thread():
     if not files:
         return 'local'
     name = os.path.basename(max(files, key=os.path.getmtime))
-    return name.rsplit('-', 5)[-5] + '-' + '-'.join(name[:-6].split('-')[-4:]) if False else name[25:-6]
+    m=re.search(r'[0-9a-f]{8}-[0-9a-f-]{27,}',name)
+    return m.group(0) if m else 'local'
 
 def call(tool, args, source):
     with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False,
