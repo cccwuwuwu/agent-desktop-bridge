@@ -70,14 +70,31 @@ def app_tools_call(tool, args, source_thread_id='', timeout=30):
         sock.close()
 
 
+def codex_roots():
+    """Codex install roots, honoring CODEX_HOME (env or default) before AppData."""
+    roots = []
+    ch = os.environ.get('CODEX_HOME', '').strip()
+    if ch:
+        roots.append(os.path.abspath(ch))
+        parent = os.path.dirname(os.path.abspath(ch))
+        if parent and parent not in roots:
+            roots.append(parent)
+    std = os.path.expanduser(r'~\AppData\Local\OpenAI\Codex')
+    if std not in roots:
+        roots.append(std)
+    return roots
+
+
 def find_codex_exe():
     env = os.environ.get('CODEX_EXE', '')
     if env and os.path.isfile(env):
         return env
-    for pat in (r'~\AppData\Local\OpenAI\Codex\bin\*\codex.exe',):
-        hits = sorted(glob.glob(os.path.expanduser(pat)))
-        if hits:
-            return hits[-1]
+    for root in codex_roots():
+        for pat in (os.path.join(root, 'bin', '*', 'codex.exe'),
+                    os.path.join(root, 'runtimes', '**', 'codex.exe')):
+            hits = sorted(glob.glob(pat))
+            if hits:
+                return hits[-1]
     raise RuntimeError('codex.exe not found; set CODEX_EXE')
 
 

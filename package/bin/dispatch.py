@@ -39,10 +39,40 @@ PIPE_DIR = r'\\.\pipe'
 PIPE_PREFIX = 'codex-app-tools-'
 
 
+def codex_roots():
+    """Codex install roots, honoring CODEX_HOME (env or default) before AppData."""
+    roots = []
+    ch = os.environ.get('CODEX_HOME', '').strip()
+    if ch:
+        roots.append(os.path.abspath(ch))
+        parent = os.path.dirname(os.path.abspath(ch))
+        if parent and parent not in roots:
+            roots.append(parent)
+    std = os.path.expanduser(r'~\AppData\Local\OpenAI\Codex')
+    if std not in roots:
+        roots.append(std)
+    return roots
+
+
+def _is_backup_path(p):
+    parts = p.replace('/', '\\').split('\\')
+    return any(re.search(r'(^|[._-])(previous|backup)', x, re.I) for x in parts)
+
+
+def _latest_exe(paths):
+    if not paths:
+        return ''
+    live = [p for p in paths if not _is_backup_path(p)]
+    return max(live or paths, key=lambda p: (os.path.getmtime(p), p))
+
+
 def node():
-    c = sorted(glob.glob(os.path.expanduser(
-        r'~\AppData\Local\OpenAI\Codex\runtimes\**\node.exe'), recursive=True))
-    return c[-1] if c else 'node'
+    for root in codex_roots():
+        hits = glob.glob(os.path.join(root, 'runtimes', '**', 'node.exe'),
+                         recursive=True)
+        if hits:
+            return _latest_exe(hits)
+    return 'node'
 
 
 def approve_loop(stop):
@@ -167,6 +197,55 @@ def _last_messages(tid, n=3):
             if txt.strip() and not any(m in txt for m in INJECT_MARKERS):
                 out.append((p['role'], txt))
     return out[-n:]
+
+
+def _list_from_index(count):
+    """Read last `count` rows from session_index.jsonl; None when file missing."""
+    idx = os.path.join(CODEX_HOME, 'session_index.jsonl')
+    if not os.path.isfile(idx):
+        return None, 0
+    lines = open(idx, encoding='utf-8', errors='replace').readlines()[-count:]
+    rows, bad = [], 0
+    for line in lines:
+        try:
+            d = json.loads(line)
+            rows.append((d.get('id'), d.get('thread_name')))
+        except Exception:
+            bad += 1
+    return rows, bad
+
+
+def _list_from_sessions(count):
+    """Fallback: most recent session files by mtime, with id parsed from filename."""
+    files = glob.glob(os.path.join(CODEX_HOME, 'sessions', '**', '*.jsonl'),
+                      recursive=True)
+    files = sorted(files, key=os.path.getmtime, reverse=True)[:count]
+    rows = []
+    for f in files:
+        m = re.search(r'[0-9a-f]{8}-[0-9a-f-]{27,}', os.path.basename(f))
+        tid = m.group(0) if m else ''
+        name = ''
+        try:
+            with open(f, encoding='utf-8', errors='replace') as fh:
+                first = json.loads(fh.readline())
+                p = first.get('payload') or {}
+                name = p.get('thread_name') or p.get('title') or ''
+        except Exception:
+            pass
+        rows.append((tid, name or None))
+    return rows
+
+
+def _list(count):
+    rows, bad = _list_from_index(count)
+    if rows is None or (not rows and bad):
+        rows = _list_from_sessions(count)
+        print('[info] session_index.jsonl not found or empty; '
+              f'scanned sessions/ ({len(rows)} rows)', file=sys.stderr)
+    for tid, name in rows:
+        print(tid, name)
+    if bad:
+        print(f'[warn] skipped {bad} invalid line(s)', file=sys.stderr)
 
 
 def _app_tools_pipes():
@@ -351,20 +430,7 @@ if __name__ == '__main__':
         for role, txt in _last_messages(sys.argv[2], n):
             print(role, txt, '---')
     elif cmd == 'list':
-        count = int(sys.argv[2]) if len(sys.argv) > 2 else 10
-        idx = os.path.join(CODEX_HOME, 'session_index.jsonl')
-        if not os.path.exists(idx):
-            raise SystemExit(f'session_index.jsonl not found: {idx}')
-        lines = open(idx, encoding='utf-8', errors='replace').readlines()[-count:]
-        bad = 0
-        for line in lines:
-            try:
-                d = json.loads(line)
-                print(d.get('id'), d.get('thread_name'))
-            except Exception:
-                bad += 1
-        if bad:
-            print(f'[warn] skipped {bad} invalid line(s)', file=sys.stderr)
+        _list(int(sys.argv[2]) if len(sys.argv) > 2 else 10)
     elif cmd == 'doctor':
         _doctor()
     else:
