@@ -45,13 +45,17 @@ ONCE = '--once' in sys.argv[1:]
 MAX_LOOPS = 1 if ONCE else int(os.environ.get('APPROVE_MAX_LOOPS', '6'))
 INTERVAL = float(os.environ.get('APPROVE_INTERVAL', '15'))
 
+# The real approval dialog renders TWO '允许一次' buttons: a zero-size ghost
+# node (React leftover, w=0/h=0 at 0,0) followed by the real clickable one. A
+# plain find() hits the ghost first and its .click() is a no-op, so require a
+# non-zero bounding box (the real button is ~90x28).
 FIND_EXPR = """(()=>{
-  const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('允许一次'));
+  const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('允许一次')&&x.getBoundingClientRect().width>0);
   if(!b) return {found:false};
   return {found:true, text: document.body ? document.body.innerText.slice(0,20000) : ''};
 })()"""
 CLICK_EXPR = """(()=>{
-  const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('允许一次'));
+  const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('允许一次')&&x.getBoundingClientRect().width>0);
   if(!b) return 'none';
   b.click();
   return 'clicked';

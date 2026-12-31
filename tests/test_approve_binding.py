@@ -79,6 +79,14 @@ class TestBindingDecision(unittest.TestCase):
         self.assertIn('skipped:', out)
         self.assertIn('deadbeef', out)
 
+    def test_exprs_skip_zero_size_ghost_button(self):
+        # Regression (live single-file approval, 2026-12-31): the real dialog
+        # renders a zero-size ghost '允许一次' button (w=0/h=0 at 0,0) before
+        # the real ~90x28 one. A bare find() hits the ghost and its .click()
+        # is a no-op, so both expressions must require a non-zero bounding box.
+        for expr in (approve.FIND_EXPR, approve.CLICK_EXPR):
+            self.assertIn('getBoundingClientRect().width>0', expr)
+
 
 if __name__ == '__main__':
     unittest.main()

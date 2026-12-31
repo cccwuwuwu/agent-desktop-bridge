@@ -140,7 +140,13 @@ class TestDoctorOutput(unittest.TestCase):
         return buf.getvalue()
 
     def test_ready_when_all_dispatch_prereqs_present(self):
-        with mock.patch.object(dispatch, '_app_tools_pipes', return_value=['codex-app-tools-x']), \
+        # Hermetic: do not depend on a real ~/.codex dir or a `node` on PATH.
+        # CODEX_HOME points at a live temp dir (isdir -> True) and node() is
+        # stubbed so the `node` blocker cannot fire on node-less hosts.
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.object(dispatch, 'CODEX_HOME', tmp), \
+             mock.patch.object(dispatch, 'node', return_value='node.exe'), \
+             mock.patch.object(dispatch, '_app_tools_pipes', return_value=['codex-app-tools-x']), \
              mock.patch.object(dispatch, '_cdp_probe', return_value=(True, 'ok (1 page)')), \
              mock.patch.object(dispatch, '_wb_probe', return_value=('', '', None)), \
              mock.patch.object(dispatch, 'latest_thread', return_value='12345678-1234-1234-1234-123456789012'):
