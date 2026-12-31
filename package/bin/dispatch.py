@@ -13,16 +13,21 @@
 # Approval policy: manual by default. Set APPROVE_AUTO=1 to enable background
 # auto-clicking (optionally bind with APPROVE_THREAD_ID), APPROVE_DRY_RUN=1 to
 # report without clicking. See approve.py.
+import asyncio
 import glob
+import importlib.util
 import json
 import os
 import re
+import shutil
+import socket
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 import urllib.request
+from urllib.parse import urlsplit
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -30,6 +35,8 @@ CODEX_HOME = os.environ.get('CODEX_HOME', os.path.expanduser(r'~\.codex'))
 CDP_URL = os.environ.get('APPROVE_CDP_URL', 'http://127.0.0.1:9335/json/list')
 TERMINAL_EVENTS = ('task_complete', 'turn_aborted')
 INJECT_MARKERS = ('AGENTS.md instructions', '<environment_context>')
+PIPE_DIR = r'\\.\pipe'
+PIPE_PREFIX = 'codex-app-tools-'
 
 
 def node():
@@ -162,11 +169,102 @@ def _last_messages(tid, n=3):
     return out[-n:]
 
 
+def _app_tools_pipes():
+    """List Codex desktop app-tools named pipes (empty on non-Windows / not running)."""
+    try:
+        return sorted(n for n in os.listdir(PIPE_DIR) if n.startswith(PIPE_PREFIX))
+    except OSError:
+        return []
+
+
+def _cdp_button_count(ws_url, websockets):
+    """Read-only count of visible approval buttons on one CDP page; never clicks."""
+    expr = ("[...document.querySelectorAll('button')]"
+            ".filter(b=>/允许一次|拒绝|总是允许|Approve|Allow|Deny/i.test(b.textContent||''))"
+            ".length")
+    async def _eval():
+        async with websockets.connect(ws_url, max_size=50_000_000) as ws:
+            await ws.send(json.dumps({
+                'id': 1, 'method': 'Runtime.evaluate',
+                'params': {'expression': expr, 'returnByValue': True},
+            }))
+            while True:
+                r = json.loads(await ws.recv())
+                if r.get('id') == 1:
+                    v = ((r.get('result') or {}).get('result') or {}).get('value')
+                    return int(v or 0)
+    return asyncio.run(asyncio.wait_for(_eval(), timeout=3))
+
+
+def _cdp_probe(url=CDP_URL, check_buttons=True):
+    """Read-only CDP probe: returns (ok: bool, detail: str)."""
+    try:
+        with urllib.request.urlopen(url, timeout=3) as r:
+            targets = json.loads(r.read().decode('utf-8', 'replace'))
+    except Exception as e:
+        return False, f'unavailable ({type(e).__name__})'
+    pages = [t for t in targets
+             if isinstance(t, dict) and t.get('type') == 'page'
+             and t.get('webSocketDebuggerUrl')]
+    unit = 'page' if len(pages) == 1 else 'pages'
+    if not check_buttons or not pages:
+        return True, f'ok ({len(pages)} {unit})'
+    try:
+        import websockets
+    except ImportError:
+        return True, f'ok ({len(pages)} {unit}, approvals N/A: websockets MISSING)'
+    total = None
+    for p in pages[:3]:
+        try:
+            n = _cdp_button_count(p['webSocketDebuggerUrl'], websockets)
+            total = (total or 0) + n
+        except Exception:
+            pass
+    if total is None:
+        return True, f'ok ({len(pages)} {unit}, approvals N/A: CDP eval failed)'
+    return True, f'ok ({len(pages)} {unit}, {total} approval buttons)'
+
+
+def _wb_probe():
+    """Resolve WorkBuddy MCP config via wb_mcp.py rules; return (config, url, tcp_ok)."""
+    cfg = os.environ.get('WB_MCP_CONFIG', '').strip()
+    url = ''
+    if cfg and os.path.isfile(cfg):
+        try:
+            with open(cfg, encoding='utf-8') as f:
+                url = json.load(f)['mcpServers']['local_threads_management']['url']
+        except Exception:
+            url = ''
+    else:
+        path = os.path.join(HERE, 'wb_mcp.py')
+        if os.path.isfile(path):
+            try:
+                spec = importlib.util.spec_from_file_location('wb_mcp_probe', path)
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                cfg, url = mod.CONFIG or '', mod.URL or ''
+            except BaseException:
+                pass
+    if not url:
+        return cfg, '', None
+    p = urlsplit(url)
+    if not p.hostname or not p.port:
+        return cfg, url, False
+    try:
+        with socket.create_connection((p.hostname, p.port), timeout=1.5):
+            return cfg, url, True
+    except OSError:
+        return cfg, url, False
+
+
 def _doctor():
     print('python', sys.version.split()[0])
-    print('node', node())
-    print('codex_home', CODEX_HOME, 'ok' if os.path.isdir(CODEX_HOME) else 'MISSING')
-    print('latest_thread', latest_thread())
+    n = node()
+    print('node', n)
+    ch_ok = os.path.isdir(CODEX_HOME)
+    print('codex_home', CODEX_HOME, 'ok' if ch_ok else 'MISSING (set CODEX_HOME)')
+    lt = latest_thread()
+    print('latest_thread', lt)
     try:
         import websockets
         print('websockets', getattr(websockets, '__version__', 'installed'))
@@ -174,13 +272,36 @@ def _doctor():
         print('websockets MISSING (python -m pip install websockets)')
     print('approve_policy', 'dry-run' if os.environ.get('APPROVE_DRY_RUN') in ('1', 'true', 'yes')
           else ('auto' if os.environ.get('APPROVE_AUTO') in ('1', 'true', 'yes') else 'manual'))
-    try:
-        urllib.request.urlopen(CDP_URL, timeout=3)
-        print('cdp 9335 ok')
-    except Exception as e:
-        print('cdp 9335 unavailable', type(e).__name__, e)
-    cfg = os.environ.get('WB_MCP_CONFIG', '')
-    print('wb_mcp_config', cfg if cfg else 'N/A (set WB_MCP_CONFIG to enable)')
+    pipes = _app_tools_pipes()
+    print('app_tools_pipe',
+          f'ok ({len(pipes)}: {pipes[0]})' if pipes
+          else 'MISSING (start Codex desktop)')
+    cdp_ok, cdp_detail = _cdp_probe()
+    cdp_port = urlsplit(CDP_URL).port or 9335
+    print(f'cdp {cdp_port}',
+          cdp_detail if cdp_ok else f'{cdp_detail} (start Codex Usage Monitor)')
+    cfg, url, port_ok = _wb_probe()
+    if cfg and url:
+        print('wb_mcp_config', cfg, 'ok', url)
+        p = urlsplit(url)
+        print('wb_mcp_endpoint', f'{p.hostname}:{p.port}',
+              'tcp-ok (MCP handshake not probed)' if port_ok
+              else 'MISSING (start WorkBuddy desktop)')
+    elif cfg:
+        print('wb_mcp_config', cfg,
+              'MISSING (invalid mcpServers.local_threads_management.url)')
+    else:
+        print('wb_mcp_config MISSING (set WB_MCP_CONFIG to host-http-mcp.json)')
+    blockers = []
+    if not ch_ok:
+        blockers.append('codex_home')
+    if not pipes:
+        blockers.append('app_tools_pipe')
+    if lt == 'local':
+        blockers.append('latest_thread (no sessions)')
+    if n == 'node' and not shutil.which('node'):
+        blockers.append('node')
+    print('ready_to_dispatch', 'yes' if not blockers else 'no: ' + ', '.join(blockers))
 
 
 if __name__ == '__main__':
