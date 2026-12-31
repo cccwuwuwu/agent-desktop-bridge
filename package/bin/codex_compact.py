@@ -22,52 +22,15 @@ import glob
 import json
 import os
 import re
-import socket
-import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
-import uuid
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
-PIPE_DIR = '\\\\.\\pipe\\'
+HERE = os.path.dirname(os.path.abspath(__file__))
 CODEX_HOME = os.environ.get('CODEX_HOME', os.path.expanduser(r'~\.codex'))
-
-
-def _recv_exact(sock, n):
-    buf = b''
-    while len(buf) < n:
-        chunk = sock.recv(n - len(buf))
-        if not chunk:
-            raise EOFError('pipe closed')
-        buf += chunk
-    return buf[:n]
-
-
-def app_tools_call(tool, args, source_thread_id='', timeout=30):
-    """4-byte LE length-prefixed JSON-RPC tools/call on codex-app-tools pipe."""
-    try:
-        pipe = next(n for n in os.listdir(PIPE_DIR)
-                    if n.startswith('codex-app-tools-'))
-    except StopIteration:
-        raise RuntimeError('no codex-app-tools pipe found')
-    call_id = 'bridge-' + uuid.uuid4().hex
-    payload = json.dumps({
-        'id': 1, 'jsonrpc': '2.0', 'method': 'tools/call',
-        'params': {'arguments': args, 'callerSource': 'codex', 'callId': call_id,
-                   'namespace': 'codex_app', 'threadId': source_thread_id,
-                   'tool': tool, 'turnId': call_id},
-    }, ensure_ascii=False).encode('utf-8')
-    sock = socket.socket()
-    sock.settimeout(timeout)
-    try:
-        sock.connect(PIPE_DIR + pipe)
-        sock.sendall(struct.pack('<I', len(payload)) + payload)
-        size = struct.unpack('<I', _recv_exact(sock, 4))[0]
-        return json.loads(_recv_exact(sock, size).decode('utf-8'))
-    finally:
-        sock.close()
 
 
 def codex_roots():
@@ -85,6 +48,27 @@ def codex_roots():
     return roots
 
 
+def _is_backup_path(p):
+    parts = p.replace('/', '\\').split('\\')
+    return any(re.search(r'(^|[._-])(previous|backup)', x, re.I) for x in parts)
+
+
+def _latest_exe(paths):
+    if not paths:
+        return ''
+    live = [p for p in paths if not _is_backup_path(p)]
+    return max(live or paths, key=lambda p: (os.path.getmtime(p), p))
+
+
+def find_node():
+    for root in codex_roots():
+        hits = glob.glob(os.path.join(root, 'runtimes', '**', 'node.exe'),
+                         recursive=True)
+        if hits:
+            return _latest_exe(hits)
+    return 'node'
+
+
 def find_codex_exe():
     env = os.environ.get('CODEX_EXE', '')
     if env and os.path.isfile(env):
@@ -92,10 +76,61 @@ def find_codex_exe():
     for root in codex_roots():
         for pat in (os.path.join(root, 'bin', '*', 'codex.exe'),
                     os.path.join(root, 'runtimes', '**', 'codex.exe')):
-            hits = sorted(glob.glob(pat))
+            hits = glob.glob(pat)
             if hits:
-                return hits[-1]
+                return _latest_exe(hits)
     raise RuntimeError('codex.exe not found; set CODEX_EXE')
+
+
+def _source_thread(tid=''):
+    """Resolve a valid app-tools sourceThreadId; prefer tid, else latest session."""
+    if tid and re.fullmatch(r'[0-9a-f]{8}-[0-9a-f-]{27,}', tid):
+        return tid
+    files = glob.glob(os.path.join(CODEX_HOME, 'sessions', '**', '*.jsonl'),
+                      recursive=True)
+    if not files:
+        raise RuntimeError('no Codex session found for app-tools sourceThreadId')
+    m = re.search(r'[0-9a-f]{8}-[0-9a-f-]{27,}',
+                  os.path.basename(max(files, key=os.path.getmtime)))
+    return m.group(0) if m else ''
+
+
+def app_tools_call(tool, args, source_thread_id='', timeout=30):
+    """Call app-tools via app_call.mjs (Node); Windows Python has no AF_UNIX."""
+    mjs = os.path.join(HERE, 'app_call.mjs')
+    if not os.path.isfile(mjs):
+        raise RuntimeError('app_call.mjs not found next to codex_compact.py')
+    source = source_thread_id or _source_thread()
+    with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False,
+                                     encoding='utf-8') as f:
+        json.dump(args, f, ensure_ascii=False)
+        path = f.name
+    try:
+        r = subprocess.run([find_node(), mjs, tool, path, source],
+                           capture_output=True, text=True, encoding='utf-8',
+                           errors='replace', timeout=timeout)
+        out = (r.stdout or '').strip()
+        err = (r.stderr or '').strip()
+        if r.returncode != 0:
+            raise RuntimeError(f'app-tools {tool} failed '
+                               f'(exit {r.returncode}): {err or out}')
+        try:
+            d = json.loads(out)
+        except Exception as e:
+            raise RuntimeError(f'app-tools {tool} invalid response: {out[:300]}') from e
+        if d.get('error'):
+            raise RuntimeError(f'app-tools {tool} JSON-RPC error: {d["error"]}')
+        res = d.get('result')
+        if isinstance(res, dict) and res.get('success') is False:
+            msg = ' '.join(str(c.get('text', '')) for c in (res.get('contentItems') or [])
+                           if isinstance(c, dict)) or str(res)[:300]
+            raise RuntimeError(f'app-tools {tool} rejected: {msg}')
+        return d
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
 
 
 def response_for_id(lines, rid):
@@ -135,9 +170,7 @@ class AppServer:
         self._lock = threading.Lock()
         self._thread = threading.Thread(target=self._reader, daemon=True)
         self._thread.start()
-        self.wait_for(lambda ls: response_for_id(ls, 1) is not None
-                      or any('Listening' in l or 'app-server' in l for l in ls),
-                      timeout=timeout, what='app-server startup')
+        # Do not wait for id=1 here: compact() sends initialize as request(1).
 
     def _reader(self):
         for line in self.proc.stdout:
@@ -201,7 +234,9 @@ def compact(tid, do_archive=True, timeout=120, dry_run=False):
     server = None
     try:
         if do_archive:
-            r = app_tools_call('set_thread_archived', {'threadId': tid, 'archived': True})
+            r = app_tools_call('set_thread_archived',
+                               {'threadId': tid, 'archived': True},
+                               source_thread_id=tid)
             print('ARCHIVE', str(r)[:300])
             archived = True
         server = AppServer(timeout=min(timeout, 30))
@@ -222,7 +257,9 @@ def compact(tid, do_archive=True, timeout=120, dry_run=False):
             server.close()
         if archived:
             try:
-                r = app_tools_call('set_thread_archived', {'threadId': tid, 'archived': False})
+                r = app_tools_call('set_thread_archived',
+                                   {'threadId': tid, 'archived': False},
+                                   source_thread_id=tid)
                 print('UNARCHIVE', str(r)[:300])
             except Exception as e:
                 print('UNARCHIVE FAILED:', type(e).__name__, e, file=sys.stderr)

@@ -34,9 +34,14 @@ Codex 与 WorkBuddy 对称命令（在 `%USERPROFILE%\.agent-desktop-bridge\` �
 `websockets` / `approve_policy` / `app_tools_pipe` / CDP 页面与只读审批按钮数 /
 WB MCP 配置与端口，以及 `ready_to_dispatch yes|no: <阻塞项>`。
 `dispatch.py list` 在 `session_index.jsonl` 缺失或全为坏行时回退扫描 `sessions/**/*.jsonl`。
+失败可判定：`new` / `send` 遇 JSON-RPC 错误或 `result.success:false` 退出码 1；
+`wait` 成功 0、超时 2（`timeout`）、中止 3（`aborted`）；
+`wb_dispatch.py wait` 对失败/取消 turn 同样返回 3。
 
 审批默认人工确认；`APPROVE_AUTO=1` 才自动点击，`APPROVE_DRY_RUN=1` 只报告不点击（优先级高于 auto），
-`APPROVE_THREAD_ID` 绑定会话校验（需监视器 CDP 9335 + websockets）。
+`APPROVE_THREAD_TITLE=<标题>` 绑定会话（推荐：真实审批弹窗只显示会话标题、不含 thread UUID）；
+`APPROVE_THREAD_ID`（UUID 前 8 位）为旧式绑定，因真实弹窗不暴露 UUID，通常不匹配，保留仅为对称。
+均需监视器 CDP 9335 + websockets。
 
 ## 原理
 
@@ -54,6 +59,7 @@ WB MCP 配置与端口，以及 `ready_to_dispatch yes|no: <阻塞项>`。
   经 app-tools 临时归档 → 独立 app-server 恢复并 `thread/compact/start` →
   `finally` 保证取消归档 + 深链恢复列表；按 JSON-RPC 响应 id 与结构化
   `item/completed`（`contextCompaction`）判定完成，不用固定 sleep 与子串匹配。
+  归档/取消归档通过 `app_call.mjs`（Node 命名管道；Windows Python 无 AF_UNIX）并校验 `result.success`；
   可用 `CODEX_EXE` / `APP_SERVER_EXE` / `CODEX_HOME` 覆盖路径。
 - 写工作目录外文件需两次审批（文件级 + 目录级）。
 - 操作桌面其他应用可用

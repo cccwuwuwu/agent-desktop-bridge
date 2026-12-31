@@ -72,6 +72,20 @@ def _status_of(data):
     return 'running'
 
 
+BAD_STATUSES = ('failed', 'error', 'cancelled', 'aborted')
+
+
+def _wait_outcome(data):
+    """Return (label, exit_code) for a wait response; 0 done, 2 timeout, 3 failed."""
+    if data.get('timedOut'):
+        return 'timeout', 2
+    res = (data.get('results') or [{}])[0]
+    st = str(res.get('status') or '').lower()
+    if st in BAD_STATUSES:
+        return st, 3
+    return 'done', 0
+
+
 def _cmd(client, argv):
     if len(argv) < 2:
         print(__doc__)
@@ -109,10 +123,11 @@ def _cmd(client, argv):
         d = tool(client, 'wait', {'targets': [{'thread_id': tid}],
                                   'timeout_ms': timeout_ms})
         res = (d.get('results') or [{}])[0]
-        print('timeout' if d.get('timedOut') else 'done')
+        label, code = _wait_outcome(d)
+        print(label)
         if res.get('summary'):
             print('assistant', res['summary'])
-        return 2 if d.get('timedOut') else 0
+        return code
     elif cmd == 'read':
         n = int(argv[3]) if len(argv) > 3 else 5
         d = tool(client, 'read', {'thread_id': argv[2], 'limit': n})

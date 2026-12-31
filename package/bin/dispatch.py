@@ -117,7 +117,24 @@ def call(tool, args, source):
                             tool, path, source],
                            capture_output=True, text=True, encoding='utf-8',
                            errors='replace', timeout=300)
-        print(r.stdout.strip() or r.stderr.strip())
+        out = (r.stdout or '').strip()
+        err = (r.stderr or '').strip()
+        print(out or err)
+        failed = r.returncode != 0
+        try:
+            data = json.loads(out)
+        except Exception:
+            data = None
+        if isinstance(data, dict):
+            if data.get('error'):
+                failed = True
+            res = data.get('result')
+            if isinstance(res, dict) and res.get('success') is False:
+                failed = True
+        if failed:
+            print(f'{tool} failed (exit {r.returncode}): '
+                  f'{(err or out)[:400]}', file=sys.stderr)
+            raise SystemExit(1)
     finally:
         stop.set()
         if t:
@@ -174,6 +191,12 @@ def _state(tid):
 
 def _is_done(tid):
     return _state(tid)[0]
+
+
+def _last_terminal(tid):
+    """Return (kind, turn_id) of the most recent terminal event, or ('', '')."""
+    evs = [(k, t) for k, t in _events(tid) if k in TERMINAL_EVENTS]
+    return evs[-1] if evs else ('', '')
 
 
 def _last_messages(tid, n=3):
@@ -234,6 +257,29 @@ def _list_from_sessions(count):
             pass
         rows.append((tid, name or None))
     return rows
+
+
+def _wait(tid, timeout=1800):
+    done0, completed0, _ = _state(tid)
+    t0 = time.time()
+    if done0:
+        result = 'aborted' if _last_terminal(tid)[0] == 'turn_aborted' else 'done'
+    else:
+        result = 'timeout'
+        while time.time() - t0 < timeout:
+            time.sleep(5)
+            done, completed, _ = _state(tid)
+            if done and (completed - completed0):
+                kind, _ = _last_terminal(tid)
+                result = 'aborted' if kind == 'turn_aborted' else 'done'
+                break
+    print(result)
+    for role, txt in _last_messages(tid, 2):
+        print(role, txt)
+    if result == 'timeout':
+        raise SystemExit(2)
+    if result == 'aborted':
+        raise SystemExit(3)
 
 
 def _list(count):
@@ -349,8 +395,11 @@ def _doctor():
         print('websockets', getattr(websockets, '__version__', 'installed'))
     except ImportError:
         print('websockets MISSING (python -m pip install websockets)')
-    print('approve_policy', 'dry-run' if os.environ.get('APPROVE_DRY_RUN') in ('1', 'true', 'yes')
-          else ('auto' if os.environ.get('APPROVE_AUTO') in ('1', 'true', 'yes') else 'manual'))
+    _pol = ('dry-run' if os.environ.get('APPROVE_DRY_RUN') in ('1', 'true', 'yes')
+            else ('auto' if os.environ.get('APPROVE_AUTO') in ('1', 'true', 'yes')
+                  else 'manual'))
+    _bind = os.environ.get('APPROVE_THREAD_TITLE') or os.environ.get('APPROVE_THREAD_ID') or ''
+    print('approve_policy', _pol, ('bind=' + _bind) if _bind else 'unbound')
     pipes = _app_tools_pipes()
     print('app_tools_pipe',
           f'ok ({len(pipes)}: {pipes[0]})' if pipes
@@ -406,25 +455,7 @@ if __name__ == '__main__':
     elif cmd == 'status':
         print('done' if _is_done(sys.argv[2]) else 'running')
     elif cmd == 'wait':
-        tid = sys.argv[2]
-        timeout = float(sys.argv[3]) if len(sys.argv) > 3 else 1800
-        done0, completed0, _ = _state(tid)
-        t0 = time.time()
-        if done0:
-            result = 'done'
-        else:
-            result = 'timeout'
-            while time.time() - t0 < timeout:
-                time.sleep(5)
-                done, completed, _ = _state(tid)
-                if done and (completed - completed0):
-                    result = 'done'
-                    break
-        print(result)
-        for role, txt in _last_messages(tid, 2):
-            print(role, txt)
-        if result == 'timeout':
-            raise SystemExit(2)
+        _wait(sys.argv[2], float(sys.argv[3]) if len(sys.argv) > 3 else 1800)
     elif cmd == 'read':
         n = int(sys.argv[3]) if len(sys.argv) > 3 else 5
         for role, txt in _last_messages(sys.argv[2], n):

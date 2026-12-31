@@ -1,18 +1,25 @@
 # Reference implementation: safe Codex approval helper via monitor CDP (127.0.0.1:9335).
 #
 # Default behavior is REPORT ONLY (manual approval): nothing is clicked unless
-# APPROVE_AUTO=1 is explicitly set. Optional thread-level binding via
-# APPROVE_THREAD_ID=<uuid> (requires the approval page text to contain the
-# 8-char prefix of that thread id before clicking). APPROVE_DRY_RUN=1 always
-# reports 'dry-run' without clicking, even if APPROVE_AUTO=1.
+# APPROVE_AUTO=1 is explicitly set. Optional thread-level binding, checked
+# against the approval page text before any click:
+#   APPROVE_THREAD_TITLE=<title>   recommended: the real dialog shows the
+#                                  conversation TITLE (not its UUID), so bind
+#                                  on the title substring.
+#   APPROVE_THREAD_ID=<uuid>       legacy: matches an 8-char UUID prefix, which
+#                                  the real dialog does NOT expose -> always
+#                                  'skipped'. Kept for symmetry only.
+# APPROVE_DRY_RUN=1 always reports 'dry-run' without clicking, even if
+# APPROVE_AUTO=1.
 #
 # Env:
-#   APPROVE_AUTO=1          allow clicking (default: off)
-#   APPROVE_DRY_RUN=1       never click; report 'dry-run'
-#   APPROVE_THREAD_ID=uuid  only click when page text matches this thread prefix
-#   APPROVE_CDP_URL=...     override http://127.0.0.1:9335/json/list
-#   APPROVE_MAX_LOOPS=6     scan rounds (default 6)
-#   APPROVE_INTERVAL=15     seconds between rounds (default 15)
+#   APPROVE_AUTO=1             allow clicking (default: off)
+#   APPROVE_DRY_RUN=1          never click; report 'dry-run'
+#   APPROVE_THREAD_TITLE=str   only click when page text contains this title
+#   APPROVE_THREAD_ID=uuid     only click when page text contains the 8-char prefix
+#   APPROVE_CDP_URL=...        override http://127.0.0.1:9335/json/list
+#   APPROVE_MAX_LOOPS=6        scan rounds (default 6)
+#   APPROVE_INTERVAL=15        seconds between rounds (default 15)
 # Usage: approve.py [--once]
 import asyncio
 import json
@@ -33,6 +40,7 @@ CDP_URL = os.environ.get('APPROVE_CDP_URL', 'http://127.0.0.1:9335/json/list')
 AUTO = os.environ.get('APPROVE_AUTO', '') in ('1', 'true', 'True', 'yes')
 DRY_RUN = os.environ.get('APPROVE_DRY_RUN', '') in ('1', 'true', 'True', 'yes')
 THREAD_ID = os.environ.get('APPROVE_THREAD_ID', '').strip()
+THREAD_TITLE = os.environ.get('APPROVE_THREAD_TITLE', '').strip()
 ONCE = '--once' in sys.argv[1:]
 MAX_LOOPS = 1 if ONCE else int(os.environ.get('APPROVE_MAX_LOOPS', '6'))
 INTERVAL = float(os.environ.get('APPROVE_INTERVAL', '15'))
@@ -48,6 +56,15 @@ CLICK_EXPR = """(()=>{
   b.click();
   return 'clicked';
 })()"""
+
+
+def binding_decision(text):
+    """Return 'ok' or a 'skipped: ...' reason given the approval page text."""
+    if THREAD_TITLE and THREAD_TITLE not in text:
+        return f'skipped: thread mismatch (title {THREAD_TITLE!r} not on page)'
+    if THREAD_ID and THREAD_ID[:8] not in text:
+        return f'skipped: thread mismatch ({THREAD_ID[:8]} not on page)'
+    return 'ok'
 
 
 async def evaluate(ws, expr):
@@ -76,8 +93,9 @@ async def scan_once():
                 found = await evaluate(w, FIND_EXPR)
                 if not found or not found.get('found'):
                     continue
-                if THREAD_ID and THREAD_ID[:8] not in found.get('text', ''):
-                    return f'skipped: thread mismatch ({THREAD_ID[:8]} not on page)'
+                decision = binding_decision(found.get('text', ''))
+                if decision != 'ok':
+                    return decision
                 if DRY_RUN:
                     return 'dry-run'
                 if not AUTO:

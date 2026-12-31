@@ -39,10 +39,15 @@ CDP page count and read-only approval button count / WB MCP config and port,
 plus `ready_to_dispatch yes|no: <blockers>`.
 `dispatch.py list` falls back to scanning `sessions/**/*.jsonl` when
 `session_index.jsonl` is missing or contains only invalid lines.
+Failure visibility: `new` / `send` exit 1 on JSON-RPC errors or
+`result.success:false`; `wait` exits 0 on success, 2 on `timeout`,
+3 on `aborted`; `wb_dispatch.py wait` also exits 3 on failed/cancelled turns.
 
 Approvals are manual by default; `APPROVE_AUTO=1` enables auto-click,
-`APPROVE_DRY_RUN=1` only reports (overrides auto), `APPROVE_THREAD_ID` binds
-to a thread (needs monitor CDP 9335 + websockets).
+`APPROVE_DRY_RUN=1` only reports (overrides auto). `APPROVE_THREAD_TITLE=<title>`
+binds to a conversation (recommended: the real dialog shows the title, not the
+UUID); legacy `APPROVE_THREAD_ID` (8-char UUID prefix) usually never matches
+because the dialog does not expose the UUID. Both need CDP 9335 + websockets.
 
 ## How it works
 
@@ -61,6 +66,8 @@ to a thread (needs monitor CDP 9335 + websockets).
   ALWAYS unarchives so a failure never leaves the thread archived.
   Completion is matched by JSON-RPC response id and structured
   `item/completed` (`contextCompaction`), not fixed sleeps or substring scans.
+  Archive/unarchive goes through `app_call.mjs` (Node named pipe; Windows
+  Python has no AF_UNIX) and checks `result.success`.
   Override paths with `CODEX_EXE` / `APP_SERVER_EXE` / `CODEX_HOME`.
 - Writing outside the workspace needs two approvals (file, then directory).
 - Other desktop apps:
